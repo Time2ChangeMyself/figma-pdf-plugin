@@ -1,0 +1,30 @@
+{
+  "name": "figma-frames-to-pdf",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@create-figma-plugin/ui": "^4.0.3",
+    "@create-figma-plugin/utilities": "^4.0.3",
+    "pdf-lib": "^1.17.1",
+    "preact": ">=10"
+  },
+  "devDependencies": {
+    "@create-figma-plugin/build": "^4.0.3",
+    "@create-figma-plugin/tsconfig": "^4.0.3",
+    "@figma/plugin-typings": "1.109.0",
+    "typescript": "5.6.3"
+  },
+  "scripts": {
+    "build": "build-figma-plugin --typecheck --minify",
+    "watch": "build-figma-plugin --typecheck --watch"
+  },
+  "figma-plugin": {
+    "editorType": [
+      "figma"
+    ],
+    "id": "figma-frames-to-pdf",
+    "name": "Фреймы в PDF (Для Дашули)",
+    "main": "src/main.ts",
+    "ui": "src/ui.tsx"
+  }
+}
