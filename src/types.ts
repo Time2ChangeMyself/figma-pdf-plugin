@@ -14,7 +14,7 @@ export interface FrameInfo {
 export interface ExportRequest {
   ids: string[]
   mode: ExportMode
-  scale: number
+  dpi: number
 }
 
 export interface FrameResult {

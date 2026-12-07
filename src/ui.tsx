@@ -53,11 +53,11 @@ function suggestedFilename(frames: Array<FrameInfo>): string {
   return (safeName === '' ? 'frame' : safeName) + '.pdf'
 }
 
-function clampScale(value: number): number {
+function clampDpi(value: number): number {
   if (Number.isFinite(value) === false) {
-    return 1
+    return 144
   }
-  return Math.min(4, Math.max(0.5, value))
+  return Math.min(600, Math.max(72, Math.round(value)))
 }
 
 function clampQuality(value: number): number {
@@ -83,9 +83,10 @@ function Plugin() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [mode, setMode] = useState<ExportMode>('vector')
   const [pageSize, setPageSize] = useState<PageSize>('frame')
-  const [scale, setScale] = useState<number>(2)
+  const [dpi, setDpi] = useState<number>(144)
   const [quality, setQuality] = useState<number>(85)
   const [whiteBackground, setWhiteBackground] = useState<boolean>(true)
+  const [compressImages, setCompressImages] = useState<boolean>(false)
   const [filename, setFilename] = useState<string>(DEFAULT_FILENAME)
   const [title, setTitle] = useState<string>('')
   const [author, setAuthor] = useState<string>('')
@@ -100,6 +101,7 @@ function Plugin() {
     pageSize: 'frame',
     quality: 85,
     whiteBackground: true,
+    compressImages: false,
     title: '',
     author: ''
   })
@@ -112,6 +114,7 @@ function Plugin() {
       pageSize,
       quality,
       whiteBackground,
+      compressImages,
       title,
       author
     }
@@ -236,10 +239,10 @@ function Plugin() {
       emit<StartExportHandler>('START_EXPORT', {
         ids,
         mode,
-        scale: clampScale(scale)
+        dpi: clampDpi(dpi)
       })
     },
-    [order, selected, mode, scale, replaceBlobUrl]
+    [order, selected, mode, dpi, replaceBlobUrl]
   )
 
   const handleDownload = useCallback(
@@ -414,25 +417,63 @@ function Plugin() {
         <VerticalSpace space="extraSmall" />
         <Muted>
           {mode === 'vector'
-            ? 'Векторный PDF без потерь. Текст остаётся чётким, файл больше.'
+            ? 'Векторный PDF. Текст и фигуры остаются чёткими.'
             : 'Каждый фрейм растрируется и сжимается в JPEG.'}
         </Muted>
+
+        {mode === 'vector' ? (
+          <div>
+            <VerticalSpace space="small" />
+            <Toggle
+              value={compressImages}
+              onValueChange={function (value: boolean) {
+                setCompressImages(value)
+              }}
+              disabled={busy}
+            >
+              Сжимать изображения (JPEG)
+            </Toggle>
+            {compressImages ? (
+              <div>
+                <VerticalSpace space="small" />
+                <div class={styles.fieldLabel}>Качество изображений</div>
+                <TextboxNumeric
+                  value={String(quality)}
+                  onNumericValueInput={function (value: number | null) {
+                    setQuality(value === null ? 85 : value)
+                  }}
+                  validateOnBlur={function (value: number | null) {
+                    return clampQuality(value === null ? 85 : value)
+                  }}
+                  integer={true}
+                  suffix="%"
+                  disabled={busy}
+                />
+                <VerticalSpace space="extraSmall" />
+                <Muted>
+                  Перекодирует растровые картинки внутри PDF в JPEG. Текст и вектор
+                  не меняются, изображения с прозрачностью пропускаются.
+                </Muted>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {mode === 'raster' ? (
           <div>
             <VerticalSpace space="small" />
             <div class={styles.twoColumns}>
               <div>
-                <div class={styles.fieldLabel}>Масштаб</div>
+                <div class={styles.fieldLabel}>Разрешение (DPI)</div>
                 <TextboxNumeric
-                  value={String(scale)}
+                  value={String(dpi)}
                   onNumericValueInput={function (value: number | null) {
-                    setScale(value === null ? 1 : value)
+                    setDpi(value === null ? 144 : value)
                   }}
-                  minimum={0.5}
-                  maximum={4}
-                  incrementSmall={0.5}
-                  integer={false}
+                  validateOnBlur={function (value: number | null) {
+                    return clampDpi(value === null ? 144 : value)
+                  }}
+                  integer={true}
                   disabled={busy}
                 />
               </div>
@@ -443,14 +484,17 @@ function Plugin() {
                   onNumericValueInput={function (value: number | null) {
                     setQuality(value === null ? 85 : value)
                   }}
-                  minimum={10}
-                  maximum={100}
+                  validateOnBlur={function (value: number | null) {
+                    return clampQuality(value === null ? 85 : value)
+                  }}
                   integer={true}
                   suffix="%"
                   disabled={busy}
                 />
               </div>
             </div>
+            <VerticalSpace space="extraSmall" />
+            <Muted>Выше 288 DPI экспорт идёт по ширине в пикселях.</Muted>
             <VerticalSpace space="small" />
             <Toggle
               value={whiteBackground}

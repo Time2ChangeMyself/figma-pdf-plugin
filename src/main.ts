@@ -85,6 +85,21 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function imageConstraint(node: SizedSceneNode, scale: number) {
+  if (scale <= 4) {
+    return { type: 'SCALE' as const, value: scale }
+  }
+  const width = safeDimension(node.width)
+  if (width > 0) {
+    return { type: 'WIDTH' as const, value: Math.max(1, Math.round(width * scale)) }
+  }
+  const height = safeDimension(node.height)
+  return {
+    type: 'HEIGHT' as const,
+    value: Math.max(1, Math.round(Math.max(1, height) * scale))
+  }
+}
+
 export default function () {
   let exporting = false
 
@@ -139,7 +154,9 @@ async function exportFrames(request: ExportRequest): Promise<void> {
     throw new Error('Нет фреймов для экспорта. Выделите фреймы на канвасе.')
   }
 
-  const scale = Math.min(4, Math.max(0.5, request.scale > 0 ? request.scale : 1))
+  const dpi = Number.isFinite(request.dpi) && request.dpi > 0 ? request.dpi : 72
+  const scale = Math.max(0.5, Math.min(10, dpi / 72))
+  let limitNotified = false
 
   for (let index = 0; index < total; index++) {
     const node = nodes[index]
@@ -154,10 +171,24 @@ async function exportFrames(request: ExportRequest): Promise<void> {
       if (request.mode === 'vector') {
         bytes = await node.exportAsync({ format: 'PDF' })
       } else {
-        bytes = await node.exportAsync({
-          format: 'PNG',
-          constraint: { type: 'SCALE', value: scale }
-        })
+        try {
+          bytes = await node.exportAsync({
+            format: 'PNG',
+            constraint: imageConstraint(node, scale)
+          })
+        } catch (error) {
+          if (scale <= 4) {
+            throw error
+          }
+          bytes = await node.exportAsync({
+            format: 'PNG',
+            constraint: { type: 'SCALE', value: 4 }
+          })
+          if (limitNotified === false) {
+            limitNotified = true
+            figma.notify('Разрешение выше 4× не поддерживается, использовано 4×.')
+          }
+        }
       }
     } catch (error) {
       throw new Error('Фрейм «' + node.name + '»: ' + errorMessage(error))
