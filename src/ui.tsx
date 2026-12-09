@@ -60,11 +60,11 @@ function clampDpi(value: number): number {
   return Math.min(600, Math.max(72, Math.round(value)))
 }
 
-function clampQuality(value: number): number {
+function clampImageDpi(value: number): number {
   if (Number.isFinite(value) === false) {
-    return 85
+    return 60
   }
-  return Math.min(100, Math.max(10, Math.round(value)))
+  return Math.min(144, Math.max(36, Math.round(value)))
 }
 
 function formatBytes(bytes: number): string {
@@ -84,7 +84,7 @@ function Plugin() {
   const [mode, setMode] = useState<ExportMode>('vector')
   const [pageSize, setPageSize] = useState<PageSize>('frame')
   const [dpi, setDpi] = useState<number>(144)
-  const [quality, setQuality] = useState<number>(85)
+  const [imageDpi, setImageDpi] = useState<number>(60)
   const [whiteBackground, setWhiteBackground] = useState<boolean>(true)
   const [compressImages, setCompressImages] = useState<boolean>(false)
   const [filename, setFilename] = useState<string>(DEFAULT_FILENAME)
@@ -95,13 +95,16 @@ function Plugin() {
   const [errorText, setErrorText] = useState<string>('')
   const [blobUrl, setBlobUrl] = useState<string | null>(null)
   const [blobSize, setBlobSize] = useState<number>(0)
+  const [savedBytes, setSavedBytes] = useState<number>(0)
+  const [compressedImages, setCompressedImages] = useState<number>(0)
+  const [totalImages, setTotalImages] = useState<number>(0)
 
   const resultsRef = useRef<Array<FrameResult>>([])
   const buildRef = useRef<BuildOptions>({
     pageSize: 'frame',
-    quality: 85,
     whiteBackground: true,
     compressImages: false,
+    imageDpi: 60,
     title: '',
     author: ''
   })
@@ -112,9 +115,9 @@ function Plugin() {
   useEffect(function () {
     buildRef.current = {
       pageSize,
-      quality,
       whiteBackground,
       compressImages,
+      imageDpi,
       title,
       author
     }
@@ -156,6 +159,9 @@ function Plugin() {
     setErrorText('')
     replaceBlobUrl(null)
     setBlobSize(0)
+    setSavedBytes(0)
+    setCompressedImages(0)
+    setTotalImages(0)
     setPhase('idle')
   }
 
@@ -193,15 +199,18 @@ function Plugin() {
       let cancelled = false
       void (async function () {
         try {
-          const bytes = await buildPdf(resultsRef.current, buildRef.current)
+          const result = await buildPdf(resultsRef.current, buildRef.current)
           if (cancelled) {
             return
           }
-          const blob = new Blob([bytes], { type: 'application/pdf' })
+          const blob = new Blob([result.bytes], { type: 'application/pdf' })
           const url = URL.createObjectURL(blob)
           resultsRef.current = []
           replaceBlobUrl(url)
           setBlobSize(blob.size)
+          setSavedBytes(result.stats.savedBytes)
+          setCompressedImages(result.stats.compressed)
+          setTotalImages(result.stats.images)
           setPhase('done')
         } catch (error) {
           if (cancelled) {
@@ -232,6 +241,9 @@ function Plugin() {
       }
       replaceBlobUrl(null)
       setBlobSize(0)
+      setSavedBytes(0)
+      setCompressedImages(0)
+      setTotalImages(0)
       setErrorText('')
       resultsRef.current = []
       setProgress({ done: 0, total: ids.length, name: '' })
@@ -326,6 +338,25 @@ function Plugin() {
     statusText = 'Фреймы не выбраны.'
   } else {
     statusText = 'Выбрано ' + selectedCount + ' из ' + frames.length + ' фреймов.'
+  }
+
+  let statsText = ''
+  if (phase === 'done' && compressImages) {
+    if (totalImages > 0) {
+      if (compressedImages > 0) {
+        statsText =
+          'Сжато ' +
+          compressedImages +
+          ' из ' +
+          totalImages +
+          ' изображений' +
+          (savedBytes > 0 ? ' (−' + formatBytes(savedBytes) + ')' : '')
+      } else {
+        statsText = 'Изображения не удалось сжать.'
+      }
+    } else {
+      statsText = 'Растровых изображений в PDF нет.'
+    }
   }
 
   return (
@@ -436,23 +467,23 @@ function Plugin() {
             {compressImages ? (
               <div>
                 <VerticalSpace space="small" />
-                <div class={styles.fieldLabel}>Качество изображений</div>
+                <div class={styles.fieldLabel}>Разрешение изображений (DPI)</div>
                 <TextboxNumeric
-                  value={String(quality)}
+                  value={String(imageDpi)}
                   onNumericValueInput={function (value: number | null) {
-                    setQuality(value === null ? 85 : value)
+                    setImageDpi(value === null ? 60 : value)
                   }}
                   validateOnBlur={function (value: number | null) {
-                    return clampQuality(value === null ? 85 : value)
+                    return clampImageDpi(value === null ? 60 : value)
                   }}
                   integer={true}
-                  suffix="%"
                   disabled={busy}
                 />
                 <VerticalSpace space="extraSmall" />
                 <Muted>
-                  Перекодирует растровые картинки внутри PDF в JPEG. Текст и вектор
-                  не меняются, изображения с прозрачностью пропускаются.
+                  Перекодирует растровые картинки внутри PDF в JPEG и понижает их
+                  разрешение относительно 72 DPI. Текст и вектор не меняются,
+                  прозрачность сохраняется.
                 </Muted>
               </div>
             ) : null}
@@ -462,37 +493,18 @@ function Plugin() {
         {mode === 'raster' ? (
           <div>
             <VerticalSpace space="small" />
-            <div class={styles.twoColumns}>
-              <div>
-                <div class={styles.fieldLabel}>Разрешение (DPI)</div>
-                <TextboxNumeric
-                  value={String(dpi)}
-                  onNumericValueInput={function (value: number | null) {
-                    setDpi(value === null ? 144 : value)
-                  }}
-                  validateOnBlur={function (value: number | null) {
-                    return clampDpi(value === null ? 144 : value)
-                  }}
-                  integer={true}
-                  disabled={busy}
-                />
-              </div>
-              <div>
-                <div class={styles.fieldLabel}>Качество JPEG</div>
-                <TextboxNumeric
-                  value={String(quality)}
-                  onNumericValueInput={function (value: number | null) {
-                    setQuality(value === null ? 85 : value)
-                  }}
-                  validateOnBlur={function (value: number | null) {
-                    return clampQuality(value === null ? 85 : value)
-                  }}
-                  integer={true}
-                  suffix="%"
-                  disabled={busy}
-                />
-              </div>
-            </div>
+            <div class={styles.fieldLabel}>Разрешение (DPI)</div>
+            <TextboxNumeric
+              value={String(dpi)}
+              onNumericValueInput={function (value: number | null) {
+                setDpi(value === null ? 144 : value)
+              }}
+              validateOnBlur={function (value: number | null) {
+                return clampDpi(value === null ? 144 : value)
+              }}
+              integer={true}
+              disabled={busy}
+            />
             <VerticalSpace space="extraSmall" />
             <Muted>Выше 288 DPI экспорт идёт по ширине в пикселях.</Muted>
             <VerticalSpace space="small" />
@@ -600,7 +612,15 @@ function Plugin() {
             {errorText}
           </Banner>
         ) : (
-          <Muted>{statusText}</Muted>
+          <div>
+            <Muted>{statusText}</Muted>
+            {statsText !== '' ? (
+              <div>
+                <VerticalSpace space="extraSmall" />
+                <Muted>{statsText}</Muted>
+              </div>
+            ) : null}
+          </div>
         )}
       </div>
     </Container>
